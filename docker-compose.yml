@@ -1,0 +1,84 @@
+services:
+
+  frontend:
+    build:
+      context: ./frontend
+      target: development
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    environment:
+      - NODE_ENV=development
+      - VITE_API_URL=${VITE_API_URL:-http://localhost:8000/api/v1}
+    depends_on:
+      - backend
+    networks:
+      - sgpta-net
+    restart: unless-stopped
+
+  backend:
+    build:
+      context: ./backend
+      target: development
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    volumes:
+      - ./backend:/app
+      - sgpta-storage:/app/storage
+      - sgpta-backups:/app/backups
+    environment:
+      - DJANGO_ENV=development
+      - DJANGO_SECRET_KEY=${DJANGO_SECRET_KEY}
+      - DJANGO_DEBUG=${DJANGO_DEBUG:-True}
+      - DJANGO_ALLOWED_HOSTS=${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-sgpta_user}:${POSTGRES_PASSWORD:-sgpta_pass}@db:5432/${POSTGRES_DB:-sgpta_db}
+      - JWT_ACCESS_TOKEN_LIFETIME=${JWT_ACCESS_TOKEN_LIFETIME:-30}
+      - JWT_REFRESH_TOKEN_LIFETIME=${JWT_REFRESH_TOKEN_LIFETIME:-1}
+      - CORS_ALLOWED_ORIGINS=${CORS_ALLOWED_ORIGINS:-http://localhost:3000}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-587}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      - SMTP_FROM=${SMTP_FROM:-noreply@universidad.edu.co}
+      - STORAGE_PATH=/app/storage
+      - BACKUP_PATH=/app/backups
+      - BACKUP_RETENTION_DAYS=${BACKUP_RETENTION_DAYS:-30}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - sgpta-net
+    restart: unless-stopped
+    command: >
+      sh -c "python manage.py migrate &&
+             python manage.py runserver 0.0.0.0:8000"
+
+  db:
+    image: postgres:16-alpine
+    ports:
+      - "${DB_PORT:-5432}:5432"
+    environment:
+      - POSTGRES_DB=${POSTGRES_DB:-sgpta_db}
+      - POSTGRES_USER=${POSTGRES_USER:-sgpta_user}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-sgpta_pass}
+    volumes:
+      - sgpta-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sgpta_user} -d ${POSTGRES_DB:-sgpta_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - sgpta-net
+    restart: unless-stopped
+
+networks:
+  sgpta-net:
+    driver: bridge
+
+volumes:
+  sgpta-db-data:
+  sgpta-storage:
+  sgpta-backups:
